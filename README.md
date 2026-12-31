@@ -16,9 +16,13 @@ npm run build
 npm run dev
 ```
 
-Open `http://localhost:3000`. The [Express server](server.ts) hosts Vite during development. Without Firebase configuration the app reaches the sign-in screen. Google sign-in and the main user workflow require an authorized Firebase setup. The unit tests and build run without credentials.
+Open `http://127.0.0.1:3000`. The [Express server](server.ts) hosts Vite during development. Without Firebase configuration the app reaches the sign-in screen. Google sign-in and the main user workflow require an authorized Firebase setup. The unit tests and build run without credentials.
 
-The [Vitest suite](src/App.test.ts) exercises score calculation, delivery estimates, arrival-time formatting and concession data with Firebase dependencies mocked. `npm run lint` runs TypeScript checking. The suite does not exercise authentication, database permissions or concurrent order updates.
+The [Vitest suite](src/App.test.ts) exercises score calculation, delivery estimates, arrival-time formatting and concession data with Firebase dependencies mocked. `npm run lint` runs TypeScript checking. [Transaction tests](src/lib/orders.test.ts) simulate a retry after cancellation and check generation middleware. For [access tests](tests/rules.mjs), use the Firebase CLI and a compatible Java runtime. This command targets a disposable demo project with Firestore on loopback port 8787.
+
+```sh
+firebase emulators:exec --only firestore --project demo-arena --config firebase.local.json "node --test tests/rules.mjs"
+```
 
 ## Check the score and delivery clock by hand
 
@@ -32,9 +36,9 @@ The distance rule is `2 + ceil(abs(block - 100) × 0.5)` minutes. The UI simulat
 
 ## Where updates come from
 
-- **Match timeline.** [App.tsx](src/App.tsx) registers a Firestore snapshot listener on `matches` when a database is configured. An empty collection can trigger seed writes on startup. The optional simulator starts disabled and can append randomized highlights to a match marked live. A real-time listener describes how updates travel, not their origin.
+- **Match timeline.** [App.tsx](src/App.tsx) registers a Firestore snapshot listener on `matches` when a database is configured. Only an authenticated user with the boolean `matchEditor` claim can seed an empty collection or write match updates. The optional editor simulator starts disabled and can append randomized highlights to a match marked live. A real-time listener describes how updates travel, not their origin.
 - **Profile and orders.** Google sign-in supplies a user ID. The app loads or initializes the corresponding profile and listens for orders filtered by that ID. Preferences, seating information and order state can persist in Firestore.
-- **Cancellation.** The client clears pending timers and marks the order cancelled and locked. Status callbacks check cancellation or lock state. These checks are separate reads and writes. A race or failed write can still leave the display inconsistent. A refund toast is simulated.
+- **Cancellation.** An [owner transaction](src/lib/orders.ts) locks a confirmed or preparing order in the same write that cancels it. A retry reads the latest state. Cancelled orders reject edits, ratings and status changes. Simulation timers run only in this tab and can stop on reload or connection loss. No money moves.
 - **Optional generation.** The server defines `POST /api/generate-component` using Gemini. It is separate from match scoring and delivery calculations. Leave `GEMINI_API_KEY` unset for this walkthrough. No generation call is needed.
 
 ## Connected demo prerequisites
@@ -49,7 +53,9 @@ Only use an authorized, isolated test project with synthetic data. The [Firebase
 
 Restart the server after editing the environment. Vite includes client values in the browser bundle. Keep private keys and service-account credentials out of these fields. Do not use the example text as a Gemini credential.
 
-**Review permissions before connecting.** The checked-in [Firestore rules](firestore.rules) scope profile and order access by user but allow unrestricted reads and writes on matches. They do not prove what is deployed. Restrict match writers before sharing an environment. The server listens on all interfaces and the generation route has no application-level sign-in check. Keep the demo private. Menu images also depend on external hosts.
+**Access boundaries.** The [local rules](firestore.rules) preserve public match reads and restrict orders to their owner. A trusted administrator would need to assign editor claims outside the client. The repository cannot establish which rules a connected project uses. Order prices and progress remain client simulations.
+
+Express listens on `127.0.0.1`. Generation stays disabled unless the server has a private `GENERATION_TOKEN` of at least 32 characters. Only trusted local tools should send it as a Bearer credential. The provider also needs `GEMINI_API_KEY`. Keep both out of `VITE_` variables and leave them unset for tests. Treat generated HTML as untrusted. Menu images depend on external hosts.
 
 ## Project notes
 

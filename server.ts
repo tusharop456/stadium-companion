@@ -1,5 +1,5 @@
 import express from 'express';
-import fs from 'fs/promises';
+import { requireGenerationToken } from './generationAuth';
 import path from 'path';
 import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
@@ -14,7 +14,7 @@ async function startServer() {
   const apiKey = process.env.GEMINI_API_KEY;
 
   // API endpoint for AI component generation
-  app.post('/api/generate-component', async (req, res) => {
+  app.post('/api/generate-component', requireGenerationToken, async (req, res) => {
     try {
       const { prompt, componentType, style } = req.body;
       if (!prompt) {
@@ -70,16 +70,15 @@ Do not include any markdown syntax, comments, explanations, or text outside the 
       cleanedHtml = cleanedHtml.trim();
 
       res.json({ html: cleanedHtml });
-    } catch (error: any) {
-      console.error('Error generating component:', error);
-      res.status(500).json({ error: error.message || 'Failed to generate component' });
+    } catch {
+      res.status(502).json({ error: 'Component generation failed.' });
     }
   });
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { host: '127.0.0.1', middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -91,7 +90,7 @@ Do not include any markdown syntax, comments, explanations, or text outside the 
   }
 
   const port = 3000;
-  app.listen(port, '0.0.0.0', () => {
+  app.listen(port, '127.0.0.1', () => {
     console.log(`Server running on port ${port}`);
   });
 }

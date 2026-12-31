@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, QrCode } from 'lucide-react';
 import { Screen, TransitionType, UserSeat, ConcessionItem } from '../types';
 import { CONCESSION_ITEMS } from '../utils';
 import { BottomNav } from './BottomNav';
@@ -204,29 +204,29 @@ export function FoodMenu({ navigate, placeOrder, isOnline, userSeat }: FoodMenuP
                     </button>
                     <button 
                       id="btn-checkout-pay"
-                      aria-label={`Pay ${checkoutItem.price}`}
+                      aria-label={`Simulate payment ${checkoutItem.price}`}
                       onClick={() => setCheckoutStep(3)} 
                       className="px-4 py-2 bg-[var(--accent)] text-white rounded-lg text-xs font-bold uppercase tracking-wide cursor-pointer"
                     >
-                      Pay {checkoutItem.price}
+                      Simulate payment {checkoutItem.price}
                     </button>
                   </div>
                 </div>
               )}
               {checkoutStep === 3 && (
                 <div id="checkout-step-3" className="space-y-4 flex flex-col items-center">
-                  <h2 className="text-lg font-bold text-[var(--text-primary)] uppercase tracking-tight">Scan to Pay</h2>
+                  <h2 className="text-lg font-bold text-[var(--text-primary)] uppercase tracking-tight">Demo scan</h2>
                   <p className="text-xs text-[var(--text-secondary)] text-center h-8">
                     {scanFailed ? (
                       <span className="text-red-500 font-bold">Scan failed. Please hold to scan.</span>
                     ) : (
-                      "Simulate scanning by holding the QR code below."
+                      "Hold the icon below to simulate a scan. No payment will be taken."
                     )}
                   </p>
                   
                   <div 
                     id="div-payment-qr"
-                    aria-label="Simulate scanning by holding down on this QR code"
+                    aria-label="Hold this icon to simulate a scan"
                     onMouseDown={handleScanStart}
                     onMouseUp={handleScanEnd}
                     onMouseLeave={handleScanEnd}
@@ -237,8 +237,8 @@ export function FoodMenu({ navigate, placeOrder, isOnline, userSeat }: FoodMenuP
                       scanFailed ? 'border-red-500 shadow-[0_0_15px_rgba(239,68,68,0.5)]' : 'border-[var(--bg-tertiary)] hover:border-[var(--accent)]'
                     }`}
                   >
-                    <img src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=pay_${checkoutItem.id}`} alt="Payment QR" className={`w-full h-full object-contain mix-blend-multiply opacity-90 group-hover:opacity-100 ${scanFailed ? 'grayscale' : ''}`} />
-                    
+                    <QrCode aria-hidden="true" className="w-full h-full text-black" />
+
                     {/* Scanning laser animation */}
                     <motion.div 
                       animate={{ y: [0, 160, 0] }} 
@@ -263,7 +263,7 @@ export function FoodMenu({ navigate, placeOrder, isOnline, userSeat }: FoodMenuP
                 <div className="space-y-6 py-4 flex flex-col items-center">
                   <div className="w-12 h-12 rounded-full border-4 border-[var(--bg-tertiary)] border-t-[var(--accent)] animate-spin"></div>
                   <div className="text-center">
-                    <h2 className="text-sm font-bold text-[var(--text-primary)] uppercase tracking-tight">Processing Payment</h2>
+                    <h2 className="text-sm font-bold text-[var(--text-primary)] uppercase tracking-tight">Simulating payment</h2>
                     <p className="text-xs text-[var(--text-secondary)] mt-1">Please wait securely...</p>
                   </div>
                 </div>
