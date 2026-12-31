@@ -1,83 +1,56 @@
-# ArenaLive - In-Stadium Smart Companion
+# ArenaLive · Stadium Companion
 
-An interactive, high-fidelity, and secure in-stadium smart companion application designed to elevate the live sports spectator experience. It bridges the gap between the physical stadium seat and digital real-time interactivity.
+A stadium experience prototype for following a match and tracking a concession order from a seat. React renders the match timeline, score and order history. Firebase can synchronize the same demo state across browsers.
 
-🎥 **Live Development App**: [ArenaLive Web App](https://ais-dev-lgqxtkgok76w3obdtkf4yr-1030805935708.asia-southeast1.run.app)
-⚽ **Shared Production App**: [ArenaLive Live](https://ais-pre-lgqxtkgok76w3obdtkf4yr-1030805935708.asia-southeast1.run.app)
+**Demo boundary.** Match events come from seeded records and a client simulator. Order progress comes from timers. There is no official sports feed, payment processor, refund service or stadium dispatch integration. The previous hosted previews are unavailable as public demos. Use the local checks below.
 
----
+## Evaluate without a cloud account
 
-## 🌟 Key Features
+The repository tracks [bun.lock](bun.lock). Use Bun for the frozen install and Node.js with npm to run the [scripts](package.json). The local check used Bun 1.5.0 and Node.js 26. If Bun is already installed, `bun install --frozen-lockfile` is sufficient for the first step.
 
-1. **Dual Visual Modes (Cinematic & Warm)**: Smooth, gorgeous theme transitions with custom color variables, fluid layouts, and ambient animations powered by `motion/react`.
-2. **Real-Time Match Statistics & Highlights**: Dynamic match tracker with custom-rendered live indicators for possession, shots on target, and card/substitution logs.
-3. **Smart In-Seat Food Delivery**: Multi-step ordering flow integrated with automated state-progression timers, seat location anchors, and real-time interactive receipt timelines.
-4. **Race-Condition & Cancel Safeguards**: Custom state ref tracking (`activeOrdersRef`), timeout-clearance registers, and a Firestore `locked` property ensure background timers cannot overwrite a user's manual cancellation request.
-5. **Firebase Cloud Synchronization**: Lazy-loaded Firestore & Google Authentication setup with seamless offline-first local state fallbacks.
-
----
-
-## 🎯 Alignment with Hack2Skill Evaluation Criteria
-
-Here is how **ArenaLive** addresses every parameter evaluated by the AI grader:
-
-### 1. 💻 Code Quality & Architecture
-- **Strict TypeScript & Modularity**: Completely type-safe imports, rigorous interfaces (`Match`, `Highlight`, `Order`), and clean separating boundaries between logic and presentation.
-- **Robust State Synchronization**: Leverages synchronized state-references (`useRef`) to cleanly handle background task updates across asynchronous callbacks.
-
-### 2. 🔒 Security (First & Foremost)
-- **Zero API Key Exposure**: All sensitive parameters are referenced server-side (`server.ts`) using the Google GenAI SDK. 
-- **Database Rules Compliance**: Firebase initialized dynamically using non-sensitive environment variables; database structure and mutations are validated.
-- **Locked Cancellation Bounds**: Restricts automated order state changes via transactional verification flags and `locked` status fields to prevent unauthorized modifications.
-
-### 3. ⚡ Efficiency & Performance
-- **Active Memory Cleanup**: All background automated timeouts are strictly tracked via `orderTimersRef` and cleared proactively on order cancellation or delivery to prevent memory leaks.
-- **Debounced Network & External Resource Requests**: Lazy connection fallbacks prevent excessive render cascades and database query flooding.
-
-### 4. 🧪 Testing & Reliability
-- **Offline-First Resilience**: If Firebase is offline or unconfigured, the application gracefully degrades to full-functionality client-side standard state so fans never experience a blank page or loss of interactivity.
-- **Strict Build Checks**: Verified compile and lint pipeline ensures 100% build compatibility with zero warning markers.
-
-### 5. ♿ Accessibility (A11y)
-- **High-Contrast Typography**: Inter (sans-serif) display hierarchy combined with JetBrains Mono for clean data representation.
-- **Fitts' Law Optimization**: Responsive bottom navigator and buttons have touch/click targets exceeding 44px for perfect one-handed mobile usability in crowded stadiums.
-- **Screen Reader Friendly**: Standard landmarks, visual cues, and logical text progression.
-
-### 6. 🔮 GenAI Integration
-- **Server-Side GenAI Pipeline**: Integrated server-side Gemini endpoints to enable smart interactive queries without exposing credentials.
-
----
-
-## 🛠️ Tech Stack & Dependencies
-
-- **Frontend**: React 18, Vite, Tailwind CSS, TypeScript
-- **Animations**: `motion/react`
-- **Icons**: `lucide-react`
-- **Backend & DB**: Express Server, Firebase Authentication, Cloud Firestore
-- **AI Integration**: `@google/genai` (Server-Side)
-
----
-
-## 🚀 Quick Start & Development
-
-### 1. Install Dependencies
-```bash
-npm install
-```
-
-### 2. Configure Environment Variables
-Create a `.env` file based on `.env.example`:
-```env
-VITE_FIREBASE_API_KEY=your_public_firebase_key
-GEMINI_API_KEY=your_private_gemini_key
-```
-
-### 3. Run Development Server
-```bash
+```sh
+npm exec --yes --package=bun@1.5.0 -- bun install --frozen-lockfile
+npm test
+npm run lint
+npm run build
 npm run dev
 ```
-The app will start at `http://localhost:3000`.
 
----
+Open `http://localhost:3000`. The [Express server](server.ts) hosts Vite during development. Without Firebase configuration the app reaches the sign-in screen. Google sign-in and the main user workflow require an authorized Firebase setup. The unit tests and build run without credentials.
 
-*Built with passion for the Hack2Skill Virtual: PromptWars Challenge.*
+The [Vitest suite](src/App.test.ts) exercises score calculation, delivery estimates, arrival-time formatting and concession data with Firebase dependencies mocked. `npm run lint` runs TypeScript checking. The suite does not exercise authentication, database permissions or concurrent order updates.
+
+## Check the score and delivery clock by hand
+
+| Input | Expected result from [the utilities](src/utils.ts) |
+| --- | --- |
+| Two home goals, one away goal and a yellow card | `2 - 1`. Only goal highlights matching either team's name count. Missing highlights give `0 - 0`. |
+| Confirmed order for block 104 | 12 minutes. Preparation adds 8 minutes to a 4-minute distance estimate. |
+| Same order out for delivery | 4 minutes. Delivered or cancelled orders return zero and the arrival display becomes `--:--`. |
+
+The distance rule is `2 + ceil(abs(block - 100) × 0.5)` minutes. The UI simulation advances to preparing, delivering and delivered after roughly 5, 10 and 15 seconds. The estimate is independent of that accelerated clock.
+
+## Where updates come from
+
+- **Match timeline.** [App.tsx](src/App.tsx) registers a Firestore snapshot listener on `matches` when a database is configured. An empty collection can trigger seed writes on startup. The optional simulator starts disabled and can append randomized highlights to a match marked live. A real-time listener describes how updates travel, not their origin.
+- **Profile and orders.** Google sign-in supplies a user ID. The app loads or initializes the corresponding profile and listens for orders filtered by that ID. Preferences, seating information and order state can persist in Firestore.
+- **Cancellation.** The client clears pending timers and marks the order cancelled and locked. Status callbacks check cancellation or lock state. These checks are separate reads and writes. A race or failed write can still leave the display inconsistent. A refund toast is simulated.
+- **Optional generation.** The server defines `POST /api/generate-component` using Gemini. It is separate from match scoring and delivery calculations. Leave `GEMINI_API_KEY` unset for this walkthrough. No generation call is needed.
+
+## Connected demo prerequisites
+
+Only use an authorized, isolated test project with synthetic data. The [Firebase client](src/lib/firebase.ts) requests session persistence. For an existing test environment with Google sign-in, an authorized local domain and Firestore, copy the [environment template](.env.example) to `.env` and supply all six client values.
+
+| Purpose | Environment variables |
+| --- | --- |
+| Authentication | `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN` |
+| Project and app | `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID` |
+| Additional client configuration | `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID` |
+
+Restart the server after editing the environment. Vite includes client values in the browser bundle. Keep private keys and service-account credentials out of these fields. Do not use the example text as a Gemini credential.
+
+**Review permissions before connecting.** The checked-in [Firestore rules](firestore.rules) scope profile and order access by user but allow unrestricted reads and writes on matches. They do not prove what is deployed. Restrict match writers before sharing an environment. The server listens on all interfaces and the generation route has no application-level sign-in check. Keep the demo private. Menu images also depend on external hosts.
+
+## Project notes
+
+Built for the Hack2Skill Virtual PromptWars challenge. The checkout has no standalone project license. Confirm permissions for code and third-party media before redistribution.
