@@ -4,6 +4,55 @@ A stadium experience prototype for following a match and tracking a concession o
 
 **Demo boundary.** Match events come from seeded records and a client simulator. Order progress comes from timers. There is no official sports feed, payment processor, refund service or stadium dispatch integration. The previous hosted previews are unavailable as public demos. Use the local checks below.
 
+## From match highlights to a score
+
+[![Technical simulation of four match events with a final score of North 2, South 1](docs/assets/score.png)](docs/assets/walkthrough.mp4)
+
+**[Watch the 36-second technical walkthrough](docs/assets/walkthrough.mp4)** · [Animated preview](docs/assets/preview.gif) · [Mobile sign-in](docs/assets/mobile.webp)
+
+The sign-in screens are genuine browser captures. The remaining visuals are documentation reports generated from synthetic inputs, [scoring and ETA functions](src/utils.ts), [order transitions](src/lib/orders.ts) and local emulator tests. The browser client has no built-in emulator connection, so this walkthrough stops at sign-in before switching to the reports.
+
+<details>
+<summary>Inspect the sign-in screens and simulation evidence</summary>
+
+![Desktop sign-in screen without Firebase credentials](docs/assets/signin.webp)
+
+<img src="docs/assets/mobile.webp" width="300" alt="Stadium Hub sign-in in a 390 by 844 browser viewport">
+
+![Four catalog entries and a fictional selection](docs/assets/menu.png)
+![Remaining minutes at each delivery stage for block 112](docs/assets/delivery.png)
+![A cancellation blocks subsequent edits and timer writes](docs/assets/cancellation.png)
+![Four Firestore access tests with synthetic user tokens](docs/assets/rules.png)
+
+</details>
+
+### Connected architecture
+
+```mermaid
+flowchart LR
+  A[Google sign-in] --> B[Firebase Auth]
+  B --> C[React client]
+  E[Editor simulation] -->|Role required| M[(Firestore matches)]
+  M -->|Snapshot listener| C
+  C --> S[Highlight scoring]
+  C -->|Owner transactions| O[(Firestore orders)]
+  O -->|User filtered listener| C
+  C --> T[Local ETA estimate]
+```
+
+### Simulated fulfillment
+
+```mermaid
+flowchart LR
+  A[Confirmed] --> B[Preparing]
+  B --> C[Delivering]
+  C --> D[Delivered]
+  A --> X[Cancelled and locked]
+  B --> X
+```
+
+Cancellation writes the status and lock in one transaction. A retried timer must recheck the latest state. The [emulator cases](tests/rules.mjs) also exercise owner isolation and rating restrictions.
+
 ## Evaluate without a cloud account
 
 The repository tracks [bun.lock](bun.lock). Use Bun for the frozen install and Node.js with npm to run the [scripts](package.json). The local check used Bun 1.5.0 and Node.js 26. If Bun is already installed, `bun install --frozen-lockfile` is sufficient for the first step.
