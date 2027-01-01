@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Bell, WifiOff } from 'lucide-react';
 
 // Firebase Setup
+import { changeOrder, type Change } from './lib/orders';
 import { auth, db } from './lib/firebase';
 import { signInWithPopup, GoogleAuthProvider, signOut, onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { doc, getDoc, setDoc, onSnapshot, updateDoc, collection, query, where } from 'firebase/firestore';
@@ -70,12 +71,15 @@ export default function App() {
   }, [currentMatchesList, activeMatchId]);
 
   const [activeOrders, setActiveOrders] = useState<Order[]>([]);
-  const activeOrdersRef = useRef<Order[]>([]);
-  const orderTimersRef = useRef<{ [orderId: string]: any[] }>({});
-
+  const [matchEditor, setMatchEditor] = useState(false);
+  const orderTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   useEffect(() => {
-    activeOrdersRef.current = activeOrders;
-  }, [activeOrders]);
+    const timers = orderTimers.current;
+    return () => {
+      timers.forEach(timer => clearTimeout(timer));
+      timers.clear();
+    };
+  }, [user?.uid]);
 
   const [toast, setToast] = useState<{ title: string; message: string; type: 'success' | 'info' | 'alert' } | null>(null);
 
@@ -90,13 +94,23 @@ export default function App() {
       return;
     }
     let unsubscribeOrders = () => {};
+    let version = 0;
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+      const session = ++version;
+      unsubscribeOrders();
+      setActiveOrders([]);
+      setMatchEditor(false);
+      setAutoSimulateEvents(false);
       setUser(currentUser);
       setAuthLoading(false);
       if (currentUser) {
         try {
+          const token = await currentUser.getIdTokenResult();
+          if (version !== session) return;
+          setMatchEditor(token.claims.matchEditor === true);
           const docRef = doc(db, 'users', currentUser.uid);
           const docSnap = await getDoc(docRef);
+          if (version !== session) return;
           if (docSnap.exists()) {
              const data = docSnap.data();
              if (data.isLightMode !== undefined) setIsLightMode(data.isLightMode);
@@ -106,24 +120,23 @@ export default function App() {
              await setDoc(docRef, { isLightMode, goalCelebrationEnabled, name: currentUser.displayName, avatar: currentUser.photoURL, userSeat });
           }
 
+          if (version !== session) return;
           const q = query(collection(db, 'orders'), where('userId', '==', currentUser.uid));
           unsubscribeOrders = onSnapshot(q, (querySnapshot) => {
              const orders: Order[] = [];
              querySnapshot.forEach((docSnap) => {
-                orders.push({ id: docSnap.id, ...docSnap.data() } as Order);
+                orders.push({ ...docSnap.data(), id: docSnap.id } as Order);
              });
              orders.sort((a, b) => b.timestamp - a.timestamp);
-             setActiveOrders(orders);
+             if (session === version) setActiveOrders(orders);
           });
         } catch (e) {
           console.error("Firebase fetch error", e);
         }
-      } else {
-        setActiveOrders([]);
-        unsubscribeOrders();
       }
     });
     return () => {
+      version++;
       unsubscribe();
       unsubscribeOrders();
     };
@@ -196,6 +209,7 @@ export default function App() {
 
     const unsubscribe = onSnapshot(collection(db, 'matches'), async (snapshot) => {
       if (snapshot.empty) {
+        if (!matchEditor) return;
         // Seed matches in database
         const initialMatches = [
           { 
@@ -236,7 +250,7 @@ export default function App() {
     });
 
     return () => unsubscribe();
-  }, [db]);
+  }, [db, matchEditor]);
 
   // Handle Real-Time Highlight Alerts
   const prevHighlightsRef = useRef<Highlight[]>([]);
@@ -322,7 +336,7 @@ export default function App() {
 
   // Optional background event auto-simulator
   useEffect(() => {
-    if (activeMatch.status !== 'live' || !autoSimulateEvents) return;
+    if (!matchEditor || activeMatch.status !== 'live' || !autoSimulateEvents) return;
 
     let timeoutId: any;
     
@@ -348,7 +362,7 @@ export default function App() {
     timeoutId = setTimeout(simulateEvent, 25000);
 
     return () => clearTimeout(timeoutId);
-  }, [activeMatch?.id, activeMatch?.time, autoSimulateEvents, triggerFirestoreEvent]);
+  }, [activeMatch?.id, activeMatch?.time, autoSimulateEvents, triggerFirestoreEvent, matchEditor]);
 
   const resetFirestoreMatch = useCallback(async () => {
     if (!activeMatch) return;
@@ -382,114 +396,62 @@ export default function App() {
     }
   }, [activeMatch, showToast]);
 
-  const placeOrder = useCallback(async (items: {name: string, quantity: number}[]) => {
-    const orderId = `FIFA-${Math.floor(Math.random() * 9000) + 1000}`;
-    const newOrder: Order = {
-      id: orderId,
-      items,
-      status: 'confirmed',
-      timestamp: Date.now()
+  const commitOrder = useCallback(async (id: string, change: Change) => {
+    if (!db || !user || auth?.currentUser?.uid !== user.uid) return false;
+    try {
+      return await changeOrder(db, user.uid, id, change);
+    } catch {
+      return false;
+    }
+  }, [user]);
+
+  const placeOrder = useCallback(async (items: Order['items']) => {
+    if (!db || !user || !items.length) return;
+    const ref = doc(collection(db, 'orders'));
+    const id = ref.id;
+    try {
+      await setDoc(ref, { id, items, status: 'confirmed', timestamp: Date.now(), userId: user.uid });
+    } catch {
+      showToast('Order failed', 'Could not save this demo order.', 'alert');
+      return;
+    }
+    if (auth?.currentUser?.uid !== user.uid) return;
+    showToast('Demo order confirmed', 'No payment was taken.', 'success');
+
+    // Schedule each step only after the preceding transaction commits.
+    const stages = ['preparing', 'delivering', 'delivered'] as const;
+    const schedule = (index: number) => {
+      const timer = setTimeout(async () => {
+        orderTimers.current.delete(id);
+        const status = stages[index];
+        if (!await commitOrder(id, {status}) || auth?.currentUser?.uid !== user.uid) return;
+        showToast('Demo order update', `Order #` + id + ' is ' + status + '.', 'info');
+        if (index + 1 < stages.length) schedule(index + 1);
+      }, 5000);
+      orderTimers.current.set(id, timer);
     };
-    
-    if (user && db) {
-      try {
-        await setDoc(doc(db, 'orders', orderId), { ...newOrder, userId: user.uid });
-      } catch (e) {
-        console.error("Error saving order", e);
-      }
-    } else {
-      setActiveOrders(prev => [newOrder, ...prev]);
+    schedule(0);
+  }, [user, commitOrder, showToast]);
+
+  const cancelOrder = async (id: string) => {
+    if (!await commitOrder(id, {status: 'cancelled'})) {
+      showToast('Cancellation unavailable', 'Check the latest order status and connection.', 'alert');
+      return;
     }
-    
-    showToast('Order Received', `Order #${orderId} has been confirmed.`, 'success');
+    clearTimeout(orderTimers.current.get(id));
+    orderTimers.current.delete(id);
+    showToast('Demo order cancelled', 'No real payment or refund was processed.', 'info');
+  };
 
-    // Simulate order progression
-    const t1 = setTimeout(async () => {
-      if (user && db) {
-         try {
-           const docRef = doc(db, 'orders', orderId);
-           const docSnap = await getDoc(docRef);
-           if (docSnap.exists() && (docSnap.data().status === 'cancelled' || docSnap.data().locked)) return;
-           await updateDoc(docRef, { status: 'preparing' });
-           showToast('Order Update', `Order #${orderId} is now being prepared.`, 'info');
-         } catch(e){}
-      } else {
-         const currentOrder = activeOrdersRef.current.find(o => o.id === orderId);
-         if (currentOrder && (currentOrder.status === 'cancelled' || currentOrder.locked)) return;
-         setActiveOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: 'preparing' } : o));
-         showToast('Order Update', `Order #${orderId} is now being prepared.`, 'info');
-      }
-    }, 5000);
+  const updateOrder = async (id: string, items: Order['items']) => {
+    const saved = await commitOrder(id, {items});
+    showToast('Demo order', saved ? 'Items updated.' : 'Unable to edit this order.', saved ? 'success' : 'alert');
+  };
 
-    const t2 = setTimeout(async () => {
-      if (user && db) {
-         try {
-           const docRef = doc(db, 'orders', orderId);
-           const docSnap = await getDoc(docRef);
-           if (docSnap.exists() && (docSnap.data().status === 'cancelled' || docSnap.data().locked)) return;
-           await updateDoc(docRef, { status: 'delivering' });
-           showToast('Out for Delivery', `Order #${orderId} is en route to your seat!`, 'info');
-         } catch(e){}
-      } else {
-         const currentOrder = activeOrdersRef.current.find(o => o.id === orderId);
-         if (currentOrder && (currentOrder.status === 'cancelled' || currentOrder.locked)) return;
-         setActiveOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: 'delivering' } : o));
-         showToast('Out for Delivery', `Order #${orderId} is en route to your seat!`, 'info');
-      }
-    }, 10000);
-
-    const t3 = setTimeout(async () => {
-      if (user && db) {
-         try {
-           const docRef = doc(db, 'orders', orderId);
-           const docSnap = await getDoc(docRef);
-           if (docSnap.exists() && (docSnap.data().status === 'cancelled' || docSnap.data().locked)) return;
-           await updateDoc(docRef, { status: 'delivered' });
-           showToast('Delivered', `Order #${orderId} has been delivered!`, 'success');
-         } catch(e){}
-      } else {
-         const currentOrder = activeOrdersRef.current.find(o => o.id === orderId);
-         if (currentOrder && (currentOrder.status === 'cancelled' || currentOrder.locked)) return;
-         setActiveOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: 'delivered' } : o));
-         showToast('Delivered', `Order #${orderId} has been delivered!`, 'success');
-      }
-      delete orderTimersRef.current[orderId];
-    }, 15000);
-
-    orderTimersRef.current[orderId] = [t1, t2, t3];
-  }, [user, showToast]);
-
-  const cancelOrder = useCallback(async (orderId: string) => {
-    if (orderTimersRef.current[orderId]) {
-      orderTimersRef.current[orderId].forEach(clearTimeout);
-      delete orderTimersRef.current[orderId];
-    }
-
-    if (user && db) {
-      try { await updateDoc(doc(db, 'orders', orderId), { status: 'cancelled', locked: true }); } catch(e){}
-    } else {
-      setActiveOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: 'cancelled', locked: true } : o));
-    }
-    showToast('Order Cancelled', `Order #${orderId} cancelled. Refund initiated.`, 'alert');
-  }, [user, showToast]);
-
-  const updateOrder = useCallback(async (orderId: string, newItems: any[]) => {
-    if (user && db) {
-      try { await updateDoc(doc(db, 'orders', orderId), { items: newItems }); } catch(e){}
-    } else {
-      setActiveOrders(prev => prev.map(o => o.id === orderId ? { ...o, items: newItems } : o));
-    }
-    showToast('Order Updated', `Order #${orderId} has been modified.`, 'success');
-  }, [user, showToast]);
-
-  const rateOrder = useCallback(async (orderId: string, rating: number) => {
-    if (user && db) {
-      try { await updateDoc(doc(db, 'orders', orderId), { rating }); } catch(e){}
-    } else {
-      setActiveOrders(prev => prev.map(o => o.id === orderId ? { ...o, rating } : o));
-    }
-    showToast('Thanks for your feedback!', `You rated order #${orderId} with ${rating} stars.`, 'success');
-  }, [user, showToast]);
+  const rateOrder = async (id: string, rating: number) => {
+    const saved = await commitOrder(id, {rating});
+    showToast('Rating', saved ? 'Thanks for your feedback.' : 'Rating was not saved.', saved ? 'success' : 'alert');
+  };
 
   const navigate = useCallback((screen: Screen, transition: TransitionType) => {
     if (transition === 'push') setDirection(1);
@@ -649,7 +611,7 @@ export default function App() {
               className="absolute inset-0 flex flex-col w-full h-full"
             >
               {currentScreen === 'CinematicMode' && <CinematicMode navigate={navigate} activeMatch={activeMatch} userSeat={userSeat} />}
-              {currentScreen === 'UserProfile' && <UserProfile navigate={navigate} activeMatch={activeMatch} userSeat={userSeat} goalCelebrationEnabled={goalCelebrationEnabled} setGoalCelebrationEnabled={(val: boolean) => {
+              {currentScreen === 'UserProfile' && <UserProfile matchEditor={matchEditor} navigate={navigate} activeMatch={activeMatch} userSeat={userSeat} goalCelebrationEnabled={goalCelebrationEnabled} setGoalCelebrationEnabled={(val: boolean) => {
                 setGoalCelebrationEnabled(val);
                 if (user && db) {
                   updateDoc(doc(db, 'users', user.uid), { goalCelebrationEnabled: val }).catch(console.error);

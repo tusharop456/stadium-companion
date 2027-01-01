@@ -15,6 +15,7 @@ interface UserProfileProps {
   user: FirebaseUser | null;
   login: () => void;
   logout: () => void;
+  matchEditor: boolean;
   autoSimulateEvents: boolean;
   setAutoSimulateEvents: (val: boolean) => void;
   triggerFirestoreEvent: (type: 'goal' | 'yellow_card' | 'red_card' | 'substitution', team: string, player: string, details: string) => Promise<void> | void;
@@ -30,6 +31,7 @@ export function UserProfile({
   user,
   login,
   logout,
+  matchEditor,
   autoSimulateEvents,
   setAutoSimulateEvents,
   triggerFirestoreEvent,
@@ -199,7 +201,7 @@ export function UserProfile({
               </button>
             </div>
 
-            <div className="flex items-center justify-between pt-4 border-t border-[var(--border-color)]">
+            {matchEditor && <div className="flex items-center justify-between pt-4 border-t border-[var(--border-color)]">
               <div>
                 <p className="text-sm font-bold text-[var(--text-primary)]">Auto-Simulate Events</p>
                 <p className="text-[10px] text-[var(--text-secondary)]">Simulate match events in background</p>
@@ -212,11 +214,11 @@ export function UserProfile({
               >
                 <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${autoSimulateEvents ? 'translate-x-6' : 'translate-x-1'}`} />
               </button>
-            </div>
+            </div>}
           </div>
         </div>
 
-        {activeMatch && activeMatch.status === 'live' && (
+        {matchEditor && activeMatch && activeMatch.status === 'live' && (
           <div id="card-realtime-controller" className="w-full bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-3xl p-6 relative overflow-hidden">
             <div className="absolute top-0 right-0 w-32 h-32 bg-[var(--accent)]/10 blur-[50px]"></div>
             <h3 className="text-sm font-bold uppercase tracking-wider mb-4 border-b border-[var(--border-color)] pb-2 text-[var(--text-primary)] flex items-center justify-between">
